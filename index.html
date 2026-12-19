@@ -226,6 +226,8 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .chk { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); margin-bottom: 12px; cursor: pointer; }
 .chk input { width: auto; accent-color: var(--accent); }
 select.mini { width: auto; padding: 3px 6px; font-size: 12px; }
+.proj-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+#projStatus { display: block; margin-bottom: 12px; }
 .primary {
   width: 100%; font: inherit; font-weight: 600; color: #1d1c19; background: var(--accent); border: 0;
   border-radius: 10px; padding: 10px 14px; cursor: pointer; margin: 4px 0 6px;
@@ -490,7 +492,13 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       </section>
 
       <section class="card">
-        <h2><span class="n">6</span>รายงาน PDF</h2>
+        <h2><span class="n">6</span>โปรเจกต์และรายงาน</h2>
+        <div class="proj-row">
+          <button type="button" class="ghost" id="projSave">💾 บันทึกโปรเจกต์ (.json)</button>
+          <button type="button" class="ghost" id="projOpen">📂 เปิดโปรเจกต์</button>
+          <input type="file" id="projFile" accept=".json,application/json" hidden>
+        </div>
+        <span class="hint" id="projStatus" role="status">เก็บทุกค่าที่กรอก ทั้งงานภายในและภายนอกอาคาร ไฟล์โคม IES/LDT แบบที่วาด และโมเดล 3D ไว้ในไฟล์เดียว</span>
         <div class="field"><label for="projName">ชื่อโครงการ</label><input id="projName" type="text" maxlength="80" placeholder="เช่น อาคารสำนักงาน ชั้น 3"></div>
         <div class="row two">
           <div class="field"><label for="roomName">ชื่อห้อง</label><input id="roomName" type="text" maxlength="60" placeholder="เช่น ห้อง 301"></div>
@@ -587,8 +595,8 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
             <button type="button" data-act="rect">▭ กลับเป็นห้องสี่เหลี่ยม</button>
             <button type="button" data-act="autolights">โคมอัตโนมัติ</button>
             <button type="button" data-act="clear">ล้างแบบ</button>
-            <button type="button" data-act="save">บันทึกแบบ (.json)</button>
-            <button type="button" data-act="open">เปิดแบบ</button>
+            <button type="button" data-act="save">💾 บันทึกโปรเจกต์</button>
+            <button type="button" data-act="open">📂 เปิดโปรเจกต์</button>
             <input type="file" id="edFile" accept=".json,application/json" hidden>
           </div>
         </div>
@@ -1981,7 +1989,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
         if (!plan.walls.length && !plan.objs.length && !plan.lights.length && !plan.openings.length && !isCustom()) return;
         snapshot(); plan = { custom: false, pts: null, bulge: [], walls: [], objs: [], lights: [], openings: [] }; ed.sel = null; commit(); fitEditor(); renderEditor();
       }
-      else if (act === "save") savePlanFile();
+      else if (act === "save") saveProject($("edHint"));
       else if (act === "open") $("edFile").click();
       else if (act === "import3d") $("edModel").click();
     };
@@ -2023,16 +2031,8 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       const f = e.target.files && e.target.files[0]; e.target.value = "";
       if (!f) return;
       try {
-        const rawPlan = JSON.parse(await f.text()), p = validPlan(rawPlan);
-        if (!p) throw new Error("bad");
-        for (const m of Array.isArray(rawPlan.models) ? rawPlan.models : []) {
-          if (!m || typeof m.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(m.id) || !MODEL_LIBS[m.format] || typeof m.b64 !== "string") continue;
-          const rec = { id: m.id, name: String(m.name || "model").slice(0, 120), format: m.format, buf: b64ToAb(m.b64) };
-          idbPut(rec); modelStore.delete(m.id); await loadModelRecord(rec);
-        }
-        snapshot(); plan = p; ed.sel = null; commit(); fitEditor(); renderEditor(); restoreModels();
-        $("edHint").textContent = "เปิดแบบแล้ว: " + f.name;
-      } catch (err) { $("edHint").textContent = "เปิดไฟล์แบบไม่สำเร็จ (ต้องเป็นไฟล์ .json ที่บันทึกจากแอปนี้)"; }
+        $("edHint").textContent = await openProject(f);
+      } catch (err) { $("edHint").textContent = "เปิดไฟล์ไม่สำเร็จ (ต้องเป็นไฟล์ .json ที่บันทึกจากแอปนี้)"; }
     });
     document.addEventListener("keydown", (e) => {
       if (view !== "edit" || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
@@ -2053,22 +2053,89 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     setTool("select");
   }
 
-  async function savePlanFile() {
-    const name = ($("projName").value.trim() || "lighting-plan").replace(/[\\/:*?"<>|]+/g, "-") + ".json";
+  // ---------- Project file: every input (indoor + outdoor), imported photometry, the drawn plan and 3D models ----------
+  const SETTINGS_SKIP = new Set(["iesFile", "oIesFile", "edFile", "edModel", "projFile"]);
+  function settingsEls() {
+    return [...document.querySelectorAll(".grid > div:first-child input[id], .grid > div:first-child select[id], #viewTools input[id], #viewTools select[id]")]
+      .filter((el) => el.type !== "file" && !SETTINGS_SKIP.has(el.id));
+  }
+  function collectSettings() {
+    const values = {};
+    settingsEls().forEach((el) => { values[el.id] = el.type === "checkbox" ? el.checked : el.value; });
+    return { mode: OUT.on ? "out" : "in", view: view === "edit" ? "3d" : view, values };
+  }
+  function applySettings(st) {
+    if (!st || typeof st !== "object" || !st.values || typeof st.values !== "object") return;
+    const v = st.values, known = new Set(settingsEls().map((el) => el.id));
+    const set = (id) => {
+      if (!known.has(id) || !(id in v)) return;
+      const el = $(id), val = v[id];
+      if (typeof val !== "string" && typeof val !== "boolean" && typeof val !== "number") return;
+      if (el.type === "checkbox") el.checked = !!val;
+      else if (el.tagName === "SELECT") { if ([...el.options].some((o) => o.value === String(val))) el.value = String(val); }
+      else el.value = String(val).slice(0, 200);
+    };
+    set("oType"); outSyncType(false);           // outdoor lists depend on the type
+    Object.keys(v).forEach(set);
+    syncLamp();                                  // presets refill lumen/watts; a custom lamp keeps the saved values
+    if (v.lamp === "custom") { set("lm"); set("watt"); }
+    updateLuxHint();
+    setMode(st.mode === "out");
+    if (st.view === "2d" || st.view === "3d") setView(st.view);
+  }
+  // Remember the inputs in this browser between visits
+  let settingsReady = false, settingsTimer = 0;
+  function scheduleSettingsSave() {
+    if (!settingsReady) return;
+    clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(() => { try { localStorage.setItem("lightSettings", JSON.stringify(collectSettings())); } catch (e) {} }, 400);
+  }
+  function projectData() {
     const ids = [...new Set(plan.objs.filter((o) => o.type === "model").map((o) => o.modelId))];
     const models = ids.map((id) => { const st = modelStore.get(id); return st && st.buf ? { id, name: st.name, format: st.format, b64: abToB64(st.buf) } : null; }).filter(Boolean);
-    const data = JSON.stringify({ app: "lighting-calculator", version: 2, ...plan, models });
+    return {
+      app: "lighting-calculator", version: 3, savedAt: new Date().toISOString(), ...plan, models,
+      settings: collectSettings(),
+      ies: IES && IES.src ? { name: IES.fileName, text: IES.src } : null,
+      oies: OUT.ies && OUT.ies.src ? { name: OUT.ies.fileName, text: OUT.ies.src } : null,
+    };
+  }
+  async function saveProject(status) {
+    const name = ($("projName").value.trim() || "lighting-project").replace(/[\\/:*?"<>|]+/g, "-") + ".json";
+    const data = JSON.stringify(projectData());
     const dl = window.claude && typeof window.claude.use === "function" ? await window.claude.use("downloads") : null;
     if (dl) {
-      try { await dl.save({ filename: name, data }); $("edHint").textContent = "บันทึกแบบแล้ว"; }
-      catch (e) { $("edHint").textContent = e && e.code === "declined" ? "ยกเลิกการบันทึก" : "บันทึกไฟล์ไม่สำเร็จ"; }
+      try { await dl.save({ filename: name, data }); status.textContent = "บันทึกโปรเจกต์แล้ว: " + name; }
+      catch (e) { status.textContent = e && e.code === "declined" ? "ยกเลิกการบันทึก" : "บันทึกไฟล์ไม่สำเร็จ"; }
       return;
     }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([data], { type: "application/json" })); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    status.textContent = "บันทึกโปรเจกต์แล้ว: " + name;
   }
+  async function openProject(f) {
+    const raw = JSON.parse(await f.text()), p = validPlan(raw);
+    if (!p) throw new Error("bad");
+    for (const m of Array.isArray(raw.models) ? raw.models : []) {
+      if (!m || typeof m.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(m.id) || !MODEL_LIBS[m.format] || typeof m.b64 !== "string") continue;
+      const rec = { id: m.id, name: String(m.name || "model").slice(0, 120), format: m.format, buf: b64ToAb(m.b64) };
+      idbPut(rec); modelStore.delete(m.id); await loadModelRecord(rec);
+    }
+    snapshot(); plan = p; ed.sel = null; ed.fitted = false; savePlan();
+    const ph = (o) => (o && typeof o.text === "string" && o.text.length < 2e6 ? parsePhotometry(o.text, String(o.name || "luminaire").slice(0, 120)) : null);
+    let iesNote = "";
+    try { const i1 = ph(raw.ies); if (i1) setIES(i1, i1.src, false); } catch (e) { iesNote = " (ไฟล์โคมภายในอ่านไม่ได้)"; }
+    try {
+      const i2 = ph(raw.oies);
+      if (i2) { OUT.ies = i2; try { if (i2.src.length < 300000) localStorage.setItem("oiesFile", JSON.stringify({ name: i2.fileName, text: i2.src })); } catch (e) {} }
+    } catch (e) { iesNote += " (ไฟล์โคมภายนอกอาคารอ่านไม่ได้)"; }
+    if (raw.settings) applySettings(raw.settings); else commit();
+    fitEditor(); renderEditor(); renderProps(); restoreModels(); scheduleSettingsSave();
+    return (raw.settings ? "เปิดโปรเจกต์แล้ว: " : "เปิดแบบแล้ว (ไฟล์รุ่นเก่า มีเฉพาะแบบที่วาด): ") + f.name + iesNote;
+  }
+
 
   // ---------- Daylight (Daylight Factor: CIE overcast sky component + BRE internally reflected component) ----------
   const REFL3 = { light: [0.7, 0.5, 0.2], medium: [0.5, 0.3, 0.2], dark: [0.3, 0.1, 0.1] }; // ceiling, wall, floor
@@ -2287,7 +2354,9 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
 
   function parsePhotometry(text, fileName) {
     const isIES = /\.ies$/i.test(fileName) || /^\s*IESNA/i.test(text) || /^\s*TILT\s*=/im.test(text);
-    return isIES ? parseIES(text, fileName) : parseLDT(text, fileName);
+    const ph = isIES ? parseIES(text, fileName) : parseLDT(text, fileName);
+    ph.src = text;
+    return ph;
   }
 
   function finishPhotometry(ies) {
@@ -2413,7 +2482,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     $("iesTable").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
   }
 
-  function setIES(ies, text) {
+  function setIES(ies, text, select = true) {
     IES = ies;
     let entry = LAMPS.find((x) => x.id === "ies");
     if (!entry) { entry = { id: "ies", shape: "ies" }; LAMPS.splice(LAMPS.length - 1, 0, entry); }
@@ -2421,7 +2490,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     let opt = lampSel.querySelector('option[value="ies"]');
     if (!opt) { opt = document.createElement("option"); opt.value = "ies"; lampSel.insertBefore(opt, lampSel.querySelector('option[value="custom"]')); }
     opt.textContent = `${entry.name} · ${fmt(entry.lm)} lm`;
-    lampSel.value = "ies";
+    if (select) lampSel.value = "ies";
     $("iesMsg").textContent = "นำเข้าไฟล์แล้ว";
     $("iesMsg").classList.remove("err");
     try { if (text && text.length < 300000) localStorage.setItem("iesFile", JSON.stringify({ name: ies.fileName, text })); } catch (e) {}
@@ -3755,6 +3824,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     $("beamsWrap").classList.toggle("hidden", v !== "3d");
     if (v === "3d") { resize3D(); update3D(); }
     renderSurfTable();
+    scheduleSettingsSave();
     if (v === "edit") { if (!ed.fitted) { fitEditor(); ed.fitted = true; } renderEditor(); renderProps(); }
   }
 
@@ -4758,8 +4828,12 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
   $("iesRemove").addEventListener("click", clearIES);
   try {
     const saved = JSON.parse(localStorage.getItem("iesFile") || "null");
-    if (saved && saved.text) { IES = parsePhotometry(saved.text, saved.name); setTimeout(() => { setIES(IES, null); }, 0); }
+    if (saved && saved.text) IES = parsePhotometry(saved.text, saved.name);
   } catch (e) { IES = null; }
+  try {
+    const so = JSON.parse(localStorage.getItem("oiesFile") || "null");
+    if (so && so.text) OUT.ies = parsePhotometry(so.text, so.name);
+  } catch (e) { OUT.ies = null; }
   document.querySelectorAll("input, select").forEach((el) => el.addEventListener("input", calc));
 
   // Theme toggle
@@ -4816,20 +4890,37 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     if (!f) return;
     try {
       if (f.size > 2e6) throw new Error("ไฟล์ใหญ่เกินไป");
-      OUT.ies = parsePhotometry(await f.text(), f.name);
+      const txt = await f.text();
+      OUT.ies = parsePhotometry(txt, f.name);
+      try { if (txt.length < 300000) localStorage.setItem("oiesFile", JSON.stringify({ name: f.name, text: txt })); } catch (e2) {}
       outSyncType(true); $("oLamp").value = "ies";
       $("oIesMsg").textContent = "นำเข้าไฟล์แล้ว: " + f.name; $("oIesMsg").classList.remove("err");
       calc();
     } catch (e) { $("oIesMsg").textContent = "นำเข้าไม่สำเร็จ: " + (e && e.message ? e.message : "รูปแบบไฟล์ไม่ถูกต้อง"); $("oIesMsg").classList.add("err"); }
   });
 
+  $("projSave").addEventListener("click", () => saveProject($("projStatus")));
+  $("projOpen").addEventListener("click", () => $("projFile").click());
+  $("projFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { $("projStatus").textContent = await openProject(f); }
+    catch (err) { $("projStatus").textContent = "เปิดไฟล์ไม่สำเร็จ (ต้องเป็นไฟล์ .json ที่บันทึกจากแอปนี้)"; }
+  });
+  ["input", "change"].forEach((ev) => document.addEventListener(ev, (e) => { if (e.target && e.target.id && !SETTINGS_SKIP.has(e.target.id)) scheduleSettingsSave(); }));
+
   loadPlan();
   initEditor();
+  let savedSettings = null;
+  try { savedSettings = JSON.parse(localStorage.getItem("lightSettings") || "null"); } catch (e) { savedSettings = null; }
+  if (IES) setIES(IES, null, true);
   syncLamp();
   updateLuxHint();
   calc();
   restoreModels();
   setView(window.THREE ? "3d" : "2d");
+  if (savedSettings) { try { applySettings(savedSettings); } catch (e) {} }
+  settingsReady = true;
   if (!window.THREE) $("btn3d").disabled = true;
 })();
 </script>
