@@ -152,6 +152,8 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .surf .r { text-align: right; padding-left: 10px; white-space: nowrap; }
 .mode-seg { display: flex; flex-wrap: wrap; margin: -6px 0 18px; width: fit-content; max-width: 100%; }
 .mode-seg button { padding: 7px 14px; font-size: 14px; }
+.mini-btn { font: inherit; font-size: 12px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 3px 9px; cursor: pointer; }
+.mini-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .view3d.night { background: radial-gradient(ellipse at 50% 20%, #1c2540, #07090f); }
 .ed-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; margin-bottom: 8px; }
 .ed-grp { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -380,6 +382,9 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
         </div>
         <div class="row two">
           <div class="field"><label for="work">ความสูงระนาบใช้งาน</label><div class="unit"><input id="work" type="number" min="0" step="0.05" value="0.75"><span>ม.</span></div></div>
+          <div class="field"><label for="floorMat">วัสดุพื้น</label>
+            <select id="floorMat"><option value="wood">ไม้ลามิเนต</option><option value="tile">กระเบื้องเซรามิก 60×60</option><option value="marble">หินอ่อนขัดเงา</option><option value="vinyl">กระเบื้องยาง / ไวนิลลายไม้</option><option value="carpet">พรม</option><option value="concrete">คอนกรีตขัดมัน</option></select>
+          </div>
           <div class="field"><label for="refl">สีผนัง / ฝ้า</label>
             <select id="refl">
               <option value="light">สีอ่อน (ขาว, ครีม)</option>
@@ -599,6 +604,10 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
             <option value="surf">ความสว่างบนพื้นผิว (3D)</option>
             <option value="real">ภาพเสมือนจริง (3D)</option>
           </select></label>
+          <button type="button" id="walkBtn" class="mini-btn in-only" aria-pressed="false" title="มุมมองระดับสายตาภายในห้อง">🚶 มุมมองในห้อง</button>
+          <button type="button" id="walkNext" class="mini-btn hidden" title="ย้ายไปจุดมองถัดไป">↻ จุดมองถัดไป</button>
+          <span id="walkHint" class="hint hidden">ลากเพื่อหันมอง · W/A/S/D หรือลูกศร / ล้อเมาส์เพื่อเดิน</span>
+          <label id="dayWrap" class="hidden">เวลา <select id="dayNight" class="mini"><option value="night">กลางคืน (เฉพาะโคมไฟ)</option><option value="day">กลางวัน (โคม + แสงธรรมชาติ)</option></select></label>
           <label id="expoWrap" class="hidden">ความสว่างภาพ <input type="range" id="expo" min="-3" max="3" step="0.25" value="0" style="width:90px;accent-color:var(--accent)"></label>
           <label id="surfShadowWrap" class="hidden"><input type="checkbox" id="surfShadow" checked>เงาบนพื้นผิว</label>
           <span id="surfNote" class="hint"></span>
@@ -837,11 +846,11 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     const useRad = $("reflMode").value === "rad";
     const gaps = {};
     ro.forEach((r) => { if (r.ok) (gaps[r.host.key] = gaps[r.host.key] || []).push([r.u0, r.u1, r.z0, r.z1]); });
-    const radKey = useRad ? JSON.stringify([plan, fixtures, H, refl, MF, fixLm, iesOn ? iesOn.name + iesOn.flux : "", $("iesRot").checked, $("len").value, $("wid").value]) : "";
+    const radKey = useRad ? JSON.stringify([plan, fixtures, H, refl, floorCfg().rho, MF, fixLm, iesOn ? iesOn.name + iesOn.flux : "", $("iesRot").checked, $("len").value, $("wid").value]) : "";
     let rad = null;
     if (useRad) {
       if (radState && radState.key === radKey && !radState.failed) rad = radState;
-      else scheduleRadiosity({ pts, H, occ, gaps, fixtures, ies: iesOn ? { tbl: iesOn.tbl } : null, rot: $("iesRot").checked, I0: fixLm / Math.PI, MF, refl,
+      else scheduleRadiosity({ pts, H, occ, gaps, fixtures, ies: iesOn ? { tbl: iesOn.tbl } : null, rot: $("iesRot").checked, I0: fixLm / Math.PI, MF, refl, rf: floorCfg().rho,
         walls: plan.walls.map((w) => ({ a: w.a, b: w.b, t: w.t, h: w.h, bulge: w.bulge || 0 })),
         solids3: plan.objs.filter((o) => OBJ_TYPES[o.type] && OBJ_TYPES[o.type].occl !== false).map((o) => ({ poly: objFootprint(o), base: o.z || 0, top: objTop(o, H) }))
           .concat(plan.walls.map((w) => ({ poly: offsetPath(wallPath(w), (w.t || 0.1) / 2), base: 0, top: wallH(w, H) }))) }, radKey);
@@ -2063,6 +2072,16 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
 
   // ---------- Daylight (Daylight Factor: CIE overcast sky component + BRE internally reflected component) ----------
   const REFL3 = { light: [0.7, 0.5, 0.2], medium: [0.5, 0.3, 0.2], dark: [0.3, 0.1, 0.1] }; // ceiling, wall, floor
+  // Floor finishes: colour, reflectance (feeds radiosity), gloss and the procedural pattern used in the realistic view
+  const FLOORS = {
+    wood:     { name: "ไม้ลามิเนต", col: "#a77b52", rho: 0.25, ks: 0.05, shin: 70, pat: 1 },
+    tile:     { name: "กระเบื้องเซรามิก 60×60", col: "#d9d4cb", rho: 0.55, ks: 0.08, shin: 220, pat: 2 },
+    marble:   { name: "หินอ่อนขัดเงา", col: "#e8e4de", rho: 0.6, ks: 0.14, shin: 500, pat: 3 },
+    vinyl:    { name: "กระเบื้องยาง / ไวนิลลายไม้", col: "#b89b78", rho: 0.3, ks: 0.03, shin: 60, pat: 6 },
+    carpet:   { name: "พรม", col: "#6d7078", rho: 0.15, ks: 0, shin: 1, pat: 4 },
+    concrete: { name: "คอนกรีตขัดมัน", col: "#9c9a95", rho: 0.3, ks: 0.06, shin: 140, pat: 5 },
+  };
+  const floorCfg = () => FLOORS[$("floorMat") ? $("floorMat").value : "wood"] || FLOORS.wood;
   const FRAME = 0.8, GLASS_MF = 0.9;
   function daylight(pts, L, W, A, P, wp, H, ro, occ, refl, tau, Eext) {
     const wins = ro.filter((r) => r.ok && r.o.type === "window" && r.host.outline && r.z1 > Math.max(r.z0, wp) + 0.02);
@@ -2699,7 +2718,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
 
   function computeRadiosity(c) {
     const t0 = performance.now();
-    const [rc, rw, rf] = REFL3[c.refl] || REFL3.medium, H = c.H, pts = c.pts;
+    const [rc, rw, rf0] = REFL3[c.refl] || REFL3.medium, rf = c.rf != null ? c.rf : rf0, H = c.H, pts = c.pts;
     const A = Math.abs(polyArea(pts)), P = polyPerim(pts);
     const total = 2 * A + P * H + c.walls.reduce((s, w) => s + 2 * edgeLen(w.a, w.b, w.bulge || 0) * wallH(w, H), 0);
     const work = Math.max(1, c.occ.length);
@@ -2864,6 +2883,9 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     uniform sampler2D tVol; uniform float useVol; uniform vec3 vDim; uniform float vCell; uniform float vMax;
     uniform float nSamp; uniform vec3 sOff0; uniform vec3 sOff1; uniform vec3 sOff2; uniform vec3 sOff3;
     uniform float realistic; uniform vec3 albedo; uniform vec3 lightCol; uniform float exposure;
+    uniform float matId; uniform float ks; uniform float shin; uniform float ceilH;
+    uniform sampler2D tAo; uniform float nAo; uniform float aoW; uniform float useAo;
+    uniform sampler2D tWin; uniform float nWin; uniform float winW; uniform float dayOn; uniform float Lz; uniform float Lg; uniform float winT; uniform float dayAmb; uniform vec3 dayCol;
     varying vec3 vW; varying vec3 vN;
     vec3 ramp(float t) {
       t = clamp(t, 0.0, 1.0);
@@ -2907,13 +2929,71 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       vec3 n2 = N * N;
       return n2.x * volTap(N.x >= 0.0 ? 0.0 : 1.0, c) + n2.y * volTap(N.y >= 0.0 ? 2.0 : 3.0, c) + n2.z * volTap(N.z >= 0.0 ? 4.0 : 5.0, c);
     }
+    // --- procedural materials (metres, world-aligned) ---
+    float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+    float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.03; a *= 0.5; } return s; }
+    vec3 pattern(vec2 uv, float id) {
+      if (id < 0.5) return vec3(1.0 + (fbm(uv * 6.0) - 0.5) * 0.04);                                   // paint
+      if (id < 1.5) {                                                                                  // wood planks
+        float row = floor(uv.y / 0.19), off2 = hash(vec2(row, 3.1)) * 1.2;
+        float col = floor((uv.x + off2) / 1.2), seed = hash(vec2(row, col));
+        vec2 f = vec2(fract((uv.x + off2) / 1.2) * 1.2, fract(uv.y / 0.19) * 0.19);
+        float seam = clamp(min(min(f.x, 1.2 - f.x) * 400.0, min(f.y, 0.19 - f.y) * 600.0), 0.0, 1.0);
+        float grain = sin((uv.y + fbm(vec2(uv.x * 0.8, uv.y * 9.0) + seed * 10.0) * 0.08) * 140.0) * 0.5 + 0.5;
+        float tone = 0.8 + seed * 0.32 + (grain - 0.5) * 0.14 + (fbm(uv * vec2(1.5, 20.0) + seed) - 0.5) * 0.16;
+        return vec3(tone * 1.02, tone, tone * 0.97) * mix(0.55, 1.0, seam);
+      }
+      if (id < 2.5) {                                                                                  // ceramic tiles 60x60
+        vec2 f = fract(uv / 0.6) * 0.6; float g = min(min(f.x, 0.6 - f.x), min(f.y, 0.6 - f.y));
+        float seed = hash(floor(uv / 0.6));
+        return vec3(0.96 + (seed - 0.5) * 0.06 + (fbm(uv * 4.0) - 0.5) * 0.05) * mix(0.62, 1.0, smoothstep(0.0015, 0.003, g));
+      }
+      if (id < 3.5) {                                                                                  // polished marble
+        float v = abs(sin((uv.x + uv.y) * 3.0 + fbm(uv * 2.5) * 6.0)), vein = pow(1.0 - v, 12.0);
+        vec2 f = fract(uv / 0.8) * 0.8; float g = min(min(f.x, 0.8 - f.x), min(f.y, 0.8 - f.y));
+        return vec3(1.0 - vein * 0.35 + (fbm(uv * 8.0) - 0.5) * 0.05) * mix(0.82, 1.0, smoothstep(0.0008, 0.002, g));
+      }
+      if (id < 4.5) return vec3(0.9 + (vnoise(uv * 180.0) - 0.5) * 0.25 + (fbm(uv * 3.0) - 0.5) * 0.1); // carpet
+      if (id < 5.5) return vec3(0.95 + (fbm(uv * 1.5) - 0.5) * 0.3 + (vnoise(uv * 60.0) - 0.5) * 0.05);  // polished concrete
+      if (id < 6.5) {                                                                                  // vinyl planks
+        vec2 sz = vec2(0.9, 0.15), f = fract(uv / sz) * sz; float g = min(min(f.x, sz.x - f.x) * 4.0, min(f.y, sz.y - f.y));
+        return vec3(0.95 + (hash(floor(uv / sz)) - 0.5) * 0.08 + (fbm(uv * vec2(2.0, 14.0)) - 0.5) * 0.06) * mix(0.8, 1.0, smoothstep(0.0005, 0.0015, g));
+      }
+      if (id < 7.5) { float grain = sin((uv.y + fbm(vec2(uv.x * 1.2, uv.y * 12.0)) * 0.06) * 220.0) * 0.5 + 0.5;  // furniture wood
+        return vec3(0.88 + (grain - 0.5) * 0.14 + (fbm(uv * vec2(2.0, 30.0)) - 0.5) * 0.12); }
+      return vec3(0.92 + (vnoise(uv * 260.0) - 0.5) * 0.18 + (fbm(uv * 5.0) - 0.5) * 0.08);            // fabric
+    }
+    // Contact shadow / ambient occlusion where surfaces meet (wall–floor, wall–ceiling, corners, around furniture)
+    float aoAt(vec3 P, vec3 N) {
+      if (useAo < 0.5) return 1.0;
+      float dmin = 10.0;
+      for (int k = 0; k < 256; k++) {
+        if (float(k) >= nAo) break;
+        vec4 s = texture2D(tAo, vec2((float(k) * 2.0 + 0.5) / aoW, 0.5)), hb = texture2D(tAo, vec2((float(k) * 2.0 + 1.5) / aoW, 0.5));
+        bool spans = (P.z < hb.x - 0.02 || (N.z < -0.5 && P.z <= hb.x + 0.05)) && P.z > hb.y - 0.05;
+        if (!spans) continue;
+        vec2 ab = s.zw - s.xy; float t = clamp(dot(P.xy - s.xy, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+        float dd = length(P.xy - (s.xy + ab * t));
+        if (dd < 0.035) continue;                                 // the surface itself
+        dmin = min(dmin, dd);
+      }
+      float ao;
+      if (N.z > 0.5) ao = 1.0 - 0.45 * exp(-dmin / 0.22);
+      else if (N.z < -0.5) ao = 1.0 - 0.35 * exp(-dmin / 0.3);
+      else ao = (1.0 - 0.38 * exp(-max(P.z, 0.0) / 0.2)) * (1.0 - 0.3 * exp(-max(ceilH - P.z, 0.0) / 0.25)) * (1.0 - 0.3 * exp(-dmin / 0.2));
+      return clamp(ao, 0.3, 1.0);
+    }
     vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     void main() {
       vec3 n = normalize(vN);
       if (!gl_FrontFacing) n = -n;
       vec3 N = vec3(n.x, n.z, n.y);                       // plan frame: x, y (= world z), up
       vec3 P = vec3(vW.x - off.x, vW.z - off.y, vW.y) + N * 0.01;
-      float E = 0.0;
+      vec3 camP = vec3(cameraPosition.x - off.x, cameraPosition.z - off.y, cameraPosition.y);
+      vec3 V = normalize(camP - P);
+      float E = 0.0, spec = 0.0;
       for (int i = 0; i < ${SURF_MAXF}; i++) {
         if (float(i) >= nFix) break;
         vec3 F = texture2D(tFix, vec2((float(i) + 0.5) / fixW, 0.5)).xyz;
@@ -2939,15 +3019,33 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
             vis = seen * 0.25;
           }
         }
-        E += vis * I * cs / d2;
+        float e = vis * I * cs / d2;
+        E += e;
+        if (realistic > 0.5 && ks > 0.0) { vec3 Hh = normalize(v / d + V); spec += e * pow(max(dot(N, Hh), 0.0), shin) * (shin + 8.0) / 8.0; }
       }
-      E = E * MF * kS + indirectAt(P, N);
-      if (realistic > 0.5) {
-        vec3 c = aces(albedo * lightCol * E * exposure);
-        gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
-      } else {
-        gl_FragColor = vec4(ramp(E / scaleMax) * (0.86 + 0.14 * max(n.y, 0.0)), 1.0);
+      float Elux = E * MF * kS + indirectAt(P, N);
+      if (realistic < 0.5) { gl_FragColor = vec4(ramp(Elux / scaleMax) * (0.86 + 0.14 * max(n.y, 0.0)), 1.0); return; }
+      float ao = aoAt(P, N);
+      float Eart = E * MF * kS + indirectAt(P, N) * ao, Eday = 0.0;
+      if (dayOn > 0.5) {                                    // daylight through the windows (CIE overcast sky + ground)
+        for (int i = 0; i < 48; i++) {
+          if (float(i) >= nWin) break;
+          vec4 q = texture2D(tWin, vec2((float(i) * 2.0 + 0.5) / winW, 0.5)), nq = texture2D(tWin, vec2((float(i) * 2.0 + 1.5) / winW, 0.5));
+          vec3 v = q.xyz - P; float r2 = dot(v, v); vec3 u = v * inversesqrt(r2);
+          float cp = dot(N, u), cq = dot(nq.xyz, u);
+          if (cp <= 0.0 || cq <= 0.0) continue;
+          if (shadows > 0.5 && blockedRay(P, q.xyz)) continue;
+          float Ls = u.z > 0.0 ? Lz * (1.0 + 2.0 * u.z) / 3.0 : Lg;
+          Eday += winT * Ls * cp * cq * q.w / r2;
+        }
+        Eday += dayAmb * ao;
       }
+      vec2 uv = abs(N.z) > 0.6 ? P.xy : (abs(N.x) > abs(N.y) ? vec2(P.y, P.z) : vec2(P.x, P.z));
+      vec3 alb = albedo * pattern(uv, matId);
+      vec3 col = alb * (lightCol * Eart + dayCol * Eday) * exposure + ks * spec * MF * lightCol * exposure;
+      vec3 c = pow(aces(col), vec3(1.0 / 2.2));
+      c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;            // dither: no banding in smooth gradients
+      gl_FragColor = vec4(c, 1.0);
     }`;
 
   const radActive = (d = last) => !!(d && d.rad);
@@ -3011,6 +3109,9 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     box.classList.toggle("hidden", !on);
     $("surfShadowWrap").classList.toggle("hidden", !on);
     $("expoWrap").classList.toggle("hidden", !((on || (OUT.on && view === "3d")) && $("mapMode").value === "real"));
+    const dOpt = $("dayNight").querySelector('option[value="day"]'); dOpt.disabled = !(last && last.dday);
+    if (dOpt.disabled && $("dayNight").value === "day") $("dayNight").value = "night";
+    $("dayWrap").classList.toggle("hidden", !(on && $("mapMode").value === "real"));
     if (!on) return;
     const rows = surfaceStats();
     box.innerHTML = `<div class="surf-head"><b>ความสว่างบนพื้นผิว (แสงจากโคม${radActive() ? " + การสะท้อนแบบ radiosity" : ""})</b><span class="hint">คลิกบนพื้นผิวในภาพ 3D เพื่ออ่านค่า lux ณ จุดนั้น</span></div>
@@ -3068,8 +3169,36 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     // Light colour relative to a ~5000 K white point, at half strength (like a camera with partial white balance)
     const lin = (k) => kelvinRGB(k).map((v) => srgbLin(v / 255)), lc = lin(d.cct), wp5 = lin(5000);
     const tint = lc.map((v, i) => 1 + 0.5 * (v / wp5[i] - 1)), lumT = 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2] || 1;
-    const Eref = Math.max(d.E || d.achieved || 300, 50);
+    // Segments for contact shadows: room outline + walls + furniture sides (with their height ranges)
+    const aoSegs = [];
+    d.pts.forEach((a, i) => { const b = d.pts[(i + 1) % d.pts.length]; aoSegs.push([a[0], a[1], b[0], b[1], d.H, 0]); });
+    occ.forEach((o) => { if (!d.custom || aoSegs.length < 256) aoSegs.push([o[0], o[1], o[2], o[3], o[4], o[6] || 0]); });
+    const nA = Math.min(aoSegs.length, 256), aw = Math.max(1, nA) * 2, aData = new Float32Array(aw * 4);
+    aoSegs.slice(0, nA).forEach((g, i) => { aData.set([g[0], g[1], g[2], g[3]], i * 8); aData.set([g[4], g[5], 0, 0], i * 8 + 4); });
+    const tAo = new THREE.DataTexture(aData, aw, 1, THREE.RGBAFormat, THREE.FloatType);
+    // Daylight: window patches (position, area, outward normal) for the realistic day view
+    const dayOn = !!(realistic && $("dayNight").value === "day" && d.dday);
+    const wins = [];
+    if (dayOn) (d.ro || []).forEach((r) => {
+      if (!r.ok || r.o.type !== "window" || !r.host.outline) return;
+      const h = r.host, z0 = r.z0, z1 = r.z1, nI = Math.max(2, Math.min(4, Math.round(r.o.w / 0.4))), nJ = Math.max(2, Math.min(4, Math.round((z1 - z0) / 0.4)));
+      for (let i = 0; i < nI; i++) for (let j = 0; j < nJ; j++) {
+        const al = -r.o.w / 2 + (i + 0.5) * r.o.w / nI;
+        wins.push([r.c[0] + h.d[0] * al, r.c[1] + h.d[1] * al, z0 + (j + 0.5) * (z1 - z0) / nJ, (r.o.w / nI) * ((z1 - z0) / nJ), -h.n[0], -h.n[1], 0]);
+      }
+    });
+    const nWn = Math.min(wins.length, 48), ww = Math.max(1, nWn) * 2, wData = new Float32Array(ww * 4);
+    wins.slice(0, nWn).forEach((q, i) => { wData.set([q[0], q[1], q[2], q[3]], i * 8); wData.set([q[4], q[5], q[6], 0], i * 8 + 4); });
+    const tWin = new THREE.DataTexture(wData, ww, 1, THREE.RGBAFormat, THREE.FloatType);
+    [tAo, tWin].forEach((t) => { t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; });
+    three.surfTex.push(tAo, tWin);
+    const Eext = d.Eext || 10000;
+    const Eref = Math.max((d.E || d.achieved || 300) + (dayOn ? d.dday.avg : 0), 50);
     const shared = {
+      ceilH: { value: d.H }, tAo: { value: tAo }, nAo: { value: nA }, aoW: { value: aw }, useAo: { value: realistic ? 1 : 0 },
+      tWin: { value: tWin }, nWin: { value: nWn }, winW: { value: ww }, dayOn: { value: dayOn ? 1 : 0 },
+      Lz: { value: Eext * 9 / (7 * Math.PI) }, Lg: { value: 0.2 * Eext / Math.PI }, winT: { value: (d.tau || 0.8) * FRAME * GLASS_MF },
+      dayAmb: { value: dayOn ? d.dday.irc / 100 * Eext : 0 }, dayCol: { value: new THREE.Vector3(0.96, 1.0, 1.07) },
       tFix: { value: tFix }, nFix: { value: nF }, fixW: { value: fw },
       tOcc: { value: tOcc }, nOcc: { value: nO }, occW: { value: ow },
       tIES: { value: tIES }, useIES: { value: ies ? 1 : 0 }, imax: { value: ies ? ies.imax : 0 }, I0: { value: d.fixLm / Math.PI }, rotC: { value: $("iesRot").checked ? 90 : 0 },
@@ -3082,21 +3211,37 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       exposure: { value: (0.6 / (0.45 * Eref)) * Math.pow(2, parseFloat($("expo").value) || 0) },
     };
     const cache = new Map();
-    const mk = (side, alb) => {
-      const key = side + "|" + alb.map((x) => x.toFixed(3)).join(",");
-      if (!cache.has(key)) cache.set(key, new THREE.ShaderMaterial({ uniforms: { ...shared, albedo: { value: new THREE.Vector3(...alb) } }, vertexShader: SURF_VS, fragmentShader: SURF_FS, side }));
+    const mk = (side, alb, mt = { pat: 0, ks: 0, shin: 1 }) => {
+      const key = side + "|" + alb.map((x) => x.toFixed(3)).join(",") + "|" + mt.pat + "|" + mt.ks + "|" + mt.shin;
+      if (!cache.has(key)) cache.set(key, new THREE.ShaderMaterial({ uniforms: { ...shared, albedo: { value: new THREE.Vector3(...alb) },
+        matId: { value: mt.pat }, ks: { value: mt.ks }, shin: { value: mt.shin } }, vertexShader: SURF_VS, fragmentShader: SURF_FS, side }));
       return cache.get(key);
     };
-    return { mk, limited: d.fixtures.length > SURF_MAXF || (occ.length > SURF_MAXO && $("surfShadow").checked) };
+    return { mk, dayOn, limited: d.fixtures.length > SURF_MAXF || (occ.length > SURF_MAXO && $("surfShadow").checked) };
   }
   // Albedo: room surfaces follow the chosen reflectances (tinted by their colour); objects use their own colour
   function albedoOf(o, mat) {
-    const [rc, rw, rf] = REFL3[last.refl] || REFL3.medium;
-    const col = mat.color ? [srgbLin(mat.color.r), srgbLin(mat.color.g), srgbLin(mat.color.b)] : [0.5, 0.5, 0.5];
-    const lum = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2] || 1;
+    const [rc, rw] = REFL3[last.refl] || REFL3.medium;
     const kind = o.userData.surfKind;
-    if (kind === "floor" || kind === "wall") { const rho = kind === "floor" ? rf : rw; return col.map((c) => Math.min(0.95, c / lum * rho)); }
+    let col = mat.color ? [srgbLin(mat.color.r), srgbLin(mat.color.g), srgbLin(mat.color.b)] : [0.5, 0.5, 0.5];
+    if (kind === "floor") { const f = floorCfg(), c = new THREE.Color(f.col); col = [srgbLin(c.r), srgbLin(c.g), srgbLin(c.b)]; }
+    const lum = 0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2] || 1;
+    if (kind === "floor" || kind === "wall" || kind === "ceil") {
+      const rho = kind === "floor" ? floorCfg().rho : kind === "ceil" ? rc : rw;
+      return col.map((c) => Math.min(0.95, c / lum * rho));
+    }
     return col.map((c) => Math.min(0.9, c));
+  }
+  // Surface finish (procedural pattern, gloss) per mesh
+  const WOODY = { desk: 1, table: 1, shelf: 1, bed: 1, cabinet: 0, counter: 0, stairs: 1 }, FABRIC = { sofa: 1, chair: 1 };
+  function finishOf(o) {
+    const k = o.userData.surfKind, m = o.userData.objType;
+    if (k === "floor") { const f = floorCfg(); return { pat: f.pat, ks: f.ks, shin: f.shin }; }
+    if (k === "wall" || k === "ceil") return { pat: 0, ks: 0, shin: 1 };
+    if (o.userData.fabric || FABRIC[m]) return { pat: 8, ks: 0, shin: 1 };
+    if (WOODY[m]) return { pat: 7, ks: 0.04, shin: 60 };
+    if (m === "cabinet" || m === "counter") return { pat: 0, ks: 0.05, shin: 90 };
+    return { pat: 0, ks: 0.02, shin: 30 };
   }
   function applySurfMaterials(group, realistic) {
     const m = surfMaterials(realistic);
@@ -3104,7 +3249,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       if (!o.isMesh || o.userData.noSurf) return;
       const mat = Array.isArray(o.material) ? o.material[0] : o.material;
       if (!mat || mat.isMeshBasicMaterial || mat.transparent || mat.isShaderMaterial) return;
-      o.material = m.mk(mat.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide, albedoOf(o, mat));
+      o.material = m.mk(mat.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide, albedoOf(o, mat), finishOf(o));
       o.userData.surf = true;
     });
     $("surfNote").textContent = m.limited ? `แสดงผลแบบย่อ: โคมเกิน ${SURF_MAXF} ดวงหรือสิ่งบังแสงเกิน ${SURF_MAXO} ชิ้น จึงไม่ได้คิดบางส่วน` : "";
@@ -3144,6 +3289,93 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
 
   // ---------- 3D view ----------
   let view = "3d", last = null, three = null;
+  let haloTex = null;
+  function haloMat(color, strength) {
+    if (!haloTex) {
+      const cv = document.createElement("canvas"); cv.width = cv.height = 128;
+      const g = cv.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.18, "rgba(255,255,255,0.55)"); gr.addColorStop(0.45, "rgba(255,255,255,0.12)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      haloTex = new THREE.CanvasTexture(cv);
+    }
+    return new THREE.SpriteMaterial({ map: haloTex, color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.3), transparent: true, opacity: strength, blending: THREE.AdditiveBlending, depthWrite: false });
+  }
+
+  // Eye-level walk-through: camera at 1.6 m inside the room, drag to look around, W/A/S/D or arrows / wheel to move
+  const walk = { on: false, idx: 0 };
+  // Viewpoints: open spots inside the room, each looking along its longest clear line of sight
+  let walkCache = null;
+  function walkPoints() {
+    const d = last; if (!d) return [];
+    if (walkCache && walkCache.ref === d) return walkCache.vps;
+    const segs = [];
+    d.pts.forEach((a, i) => { const b = d.pts[(i + 1) % d.pts.length]; segs.push([a, b]); });
+    plan.walls.forEach((w) => { const pth = wallPath(w); for (let k = 0; k < pth.length - 1; k++) segs.push([pth[k], pth[k + 1]]); });
+    plan.objs.forEach((o) => { if (objTop(o, d.H) > 1.4 && (o.z || 0) < 1.6) { const f = objFootprint(o); f.forEach((a, k) => segs.push([a, f[(k + 1) % f.length]])); } });
+    const sight = (px, py, dx, dy) => {
+      let t = 40;
+      for (const [a, b] of segs) {
+        const ex = b[0] - a[0], ey = b[1] - a[1], den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+        const tt = ((a[0] - px) * ey - (a[1] - py) * ex) / den, u = ((a[0] - px) * dy - (a[1] - py) * dx) / den;
+        if (tt > 1e-3 && u >= 0 && u <= 1) t = Math.min(t, tt);
+      }
+      return t;
+    };
+    const clear = (px, py) => { for (const [a, b] of segs) { const ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey || 1e-9, t = Math.max(0, Math.min(1, ((px - a[0]) * ex + (py - a[1]) * ey) / l2)); if (Math.hypot(px - a[0] - t * ex, py - a[1] - t * ey) < 0.6) return false; } return true; };
+    const st = Math.max(0.5, Math.max(d.L, d.W) / 9), cands = [];
+    for (let y = st / 2; y < d.W; y += st) for (let x = st / 2; x < d.L; x += st) {
+      if (!inPoly(d.pts, x, y) || !clear(x, y)) continue;
+      if (plan.objs.some((o) => objTop(o, d.H) > 0.5 && inPoly(objFootprint(o), x, y))) continue;
+      let best = null;
+      for (let k = 0; k < 32; k++) {
+        const a = k / 32 * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
+        let sc = 0; for (const da of [-0.35, -0.17, 0, 0.17, 0.35]) sc += Math.min(sight(x, y, Math.cos(a + da), Math.sin(a + da)), 15);
+        if (!best || sc > best.sc) best = { sc, dx, dy };
+      }
+      cands.push({ p: [x, y], dir: [best.dx, best.dy], sc: best.sc });
+    }
+    cands.sort((a, b) => b.sc - a.sc);
+    const vps = [];
+    for (const c of cands) { if (vps.every((v) => Math.hypot(v.p[0] - c.p[0], v.p[1] - c.p[1]) > Math.max(1.5, st * 1.5))) vps.push(c); if (vps.length >= 6) break; }
+    if (!vps.length) vps.push({ p: [d.pts[0][0] + 0.5, d.pts[0][1] + 0.5], dir: [1, 0] });
+    vps.forEach((v) => { v.look = [v.p[0] + v.dir[0], v.p[1] + v.dir[1]]; });
+    walkCache = { ref: d, vps };
+    return vps;
+  }
+  function walkPlace(i) {
+    const d = last, vps = walkPoints(); if (!d || !vps.length) return;
+    walk.idx = ((i % vps.length) + vps.length) % vps.length;
+    const vp = vps[walk.idx], ox = -d.L / 2, oz = -d.W / 2, eye = Math.min(1.6, d.H - 0.3);
+    let dx = vp.look[0] - vp.p[0], dy = vp.look[1] - vp.p[1]; const l = Math.hypot(dx, dy);
+    if (l < 0.3) { dx = 1; dy = 0; } else { dx /= l; dy /= l; }
+    three.camera.position.set(vp.p[0] + ox, eye, vp.p[1] + oz);
+    three.controls.target.set(vp.p[0] + ox + dx * 0.25, eye - 0.035, vp.p[1] + oz + dy * 0.25);
+    three.controls.update();
+  }
+  function setWalk(on) {
+    if (!init3D() || OUT.on) on = false;
+    walk.on = on;
+    $("walkBtn").setAttribute("aria-pressed", on); $("walkNext").classList.toggle("hidden", !on); $("walkHint").classList.toggle("hidden", !on);
+    if (!three) return;
+    const { camera, controls } = three;
+    camera.fov = on ? 66 : 42; camera.updateProjectionMatrix();
+    controls.enableZoom = !on; controls.enablePan = !on;
+    controls.minDistance = on ? 0.25 : 0.5; controls.maxDistance = on ? 0.25 : 1000;
+    controls.maxPolarAngle = on ? Math.PI * 0.97 : Math.PI * 0.49; controls.minPolarAngle = on ? 0.03 : 0;
+    three.fitKey = "";
+    if (on) { if ($("mapMode").value !== "real" && $("mapMode").value !== "surf") $("mapMode").value = "real"; walkPlace(walk.idx); }
+    renderSurfTable(); update3D();
+  }
+  function walkMove(fwd, side) {
+    const d = last; if (!walk.on || !d || !three) return;
+    const { camera, controls } = three, f = controls.target.clone().sub(camera.position); f.y = 0;
+    if (f.lengthSq() < 1e-9) return;
+    f.normalize();
+    const r = new THREE.Vector3(-f.z, 0, f.x), mv = f.multiplyScalar(fwd).add(r.multiplyScalar(side));
+    const np = camera.position.clone().add(mv), px = np.x + d.L / 2, py = np.z + d.W / 2;
+    if (!inPoly(d.pts, px, py) || plan.objs.some((o) => objTop(o, d.H) > 0.5 && (o.z || 0) < 1.6 && OBJ_TYPES[o.type] && OBJ_TYPES[o.type].occl !== false && inPoly(objFootprint(o), px, py))) return;
+    camera.position.copy(np); controls.target.add(mv); controls.update(); render3D();
+  }
 
   function init3D() {
     if (three) return true;
@@ -3166,6 +3398,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       let down = null;
       renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
       renderer.domElement.addEventListener("pointerup", (e) => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) probeAt(e); down = null; });
+      renderer.domElement.addEventListener("wheel", (e) => { if (walk.on) { e.preventDefault(); walkMove(e.deltaY < 0 ? 0.25 : -0.25, 0); } }, { passive: false });
       new ResizeObserver(() => { resize3D(); render3D(); }).observe(el);
       resize3D();
       return true;
@@ -3210,7 +3443,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     const wallCol = WALL[refl];
     const wallMat = new THREE.MeshLambertMaterial({ color: wallCol, emissive: wallCol, emissiveIntensity: 0.3, side: THREE.FrontSide });
     const floorMat = new THREE.MeshLambertMaterial({ color: 0xc8b59a, emissive: 0xc8b59a, emissiveIntensity: 0.2, side: THREE.DoubleSide });
-    const edgeMat = new THREE.LineBasicMaterial({ color: 0x3a3833, transparent: true, opacity: $("mapMode").value === "real" ? 0.12 : 0.55 });
+    const edgeMat = new THREE.LineBasicMaterial({ color: 0x3a3833, transparent: true, opacity: $("mapMode").value === "real" ? (walk.on ? 0 : 0.12) : walk.on ? 0.25 : 0.55 });
     const polyGeo = (poly, y, uv) => {
       const tris = THREE.ShapeUtils.triangulateShape(poly.map((q) => new THREE.Vector2(q[0], q[1])), []);
       const pos = [], uvs = [];
@@ -3222,6 +3455,12 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       return geo;
     };
     const floorMesh = new THREE.Mesh(polyGeo(pts, 0, false), floorMat); floorMesh.userData.surfKind = "floor"; group.add(floorMesh);
+    if (surfModeOn()) { // ceiling facing down: seen from inside the room, culled from the orbit view above
+      const cg = polyGeo(pts, H, false), pa = cg.attributes.position.array;
+      if (cg.attributes.normal.array[1] > 0) for (let t = 0; t < pa.length; t += 9) for (let k = 0; k < 3; k++) { const tmp = pa[t + 3 + k]; pa[t + 3 + k] = pa[t + 6 + k]; pa[t + 6 + k] = tmp; }
+      cg.computeVertexNormals();
+      const ceil = new THREE.Mesh(cg, new THREE.MeshLambertMaterial({ color: 0xf6f4ef, side: THREE.FrontSide })); ceil.userData.surfKind = "ceil"; group.add(ceil);
+    }
     // Openings per host, as rectangles in the wall's local (x along wall, y up) frame
     const ro3 = last.ro || [];
     const holesOn = (key, len, sgn) => ro3.filter((r) => r.ok && r.host.key === key)
@@ -3249,6 +3488,13 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       wall.position.set(mx + ox, 0, my + oz);
       wall.rotation.y = phi; wall.userData.surfKind = "wall";
       group.add(wall);
+      if ($("mapMode").value === "real") { // skirting board along the wall (left out where a door stands)
+        const doorHere = ro3.some((r) => r.ok && r.o.type === "door" && r.host.key === "e" + i);
+        if (!doorHere) {
+          const sk = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.012), new THREE.MeshLambertMaterial({ color: 0xf2efe9 }));
+          sk.position.set(mx + ox + nx * 0.006, 0.04, my + oz + ny * 0.006); sk.rotation.y = phi; sk.userData.surfKind = "trim"; group.add(sk);
+        }
+      }
     });
     const loop = (y) => {
       const g = new THREE.BufferGeometry().setFromPoints(pts.map((q) => new THREE.Vector3(q[0] + ox, y, q[1] + oz)));
@@ -3295,8 +3541,10 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
         [0.002, h].forEach((yy) => group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(offsetPath(path, th / 2).concat([offsetPath(path, th / 2)[0]]).map((q) => new THREE.Vector3(q[0] + ox, yy, q[1] + oz))), edgeMat)));
       }
     });
-    // Door leaves (ajar) and window glazing
-    const glass = new THREE.MeshLambertMaterial({ color: 0x9fc7dd, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+    // Door leaves (ajar) and window glazing — a bright sky behind the glass in the daytime realistic view
+    const dayView = $("mapMode").value === "real" && $("dayNight").value === "day" && last.dday;
+    const glass = dayView ? new THREE.MeshBasicMaterial({ color: 0xe9f2fb, transparent: true, opacity: 0.92, side: THREE.DoubleSide })
+      : new THREE.MeshLambertMaterial({ color: 0x9fc7dd, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
     ro3.forEach((r) => {
       if (!r.ok) return;
       const o = r.o, h = r.host, hgt = r.z1 - r.z0;
@@ -3369,6 +3617,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
         const n = Math.max(2, Math.round(h / 0.175)), rise = h / n, run = d / n;
         for (let k = 0; k < n; k++) box(g, w, (k + 1) * rise, run, 0, (k + 1) * rise / 2, -d / 2 + (k + 0.5) * run, c);
       } else box(g, w, h, d, 0, h / 2, 0, c);
+      g.traverse((m) => { if (m.isMesh) { m.userData.objType = o.type; if (o.type === "bed" && m.material && m.material.color && m.material.color.getHex() === 0xf1ede6) m.userData.fabric = true; } });
       group.add(g);
     });
 
@@ -3460,7 +3709,13 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
           lens.rotation.x = Math.PI / 2; lens.position.y = -0.021; fx.add(lens);
         }
         group.add(fx);
-        if ($("showBeams").checked && !surfMode) {
+        if (realMode) { // soft glow around the lit luminaire
+          const hs = shape === "tube" ? Math.min(lamp.len || 1.2, (sx || 1.3) * 0.9) * 0.9 : shape === "panel" ? 1.0 : shape === "highbay" ? 0.9 : shape === "bulb" ? 0.4 : shape === "ies" && IES ? Math.max(Math.abs(IES.width), Math.abs(IES.length || 0), 0.25) * 1.6 : 0.45;
+          const halo = new THREE.Sprite(haloMat(lightCol, $("dayNight").value === "day" && last.dday ? 0.35 : 0.85));
+          const yy = shape === "highbay" ? H - Math.min(0.6, H * 0.12) - 0.2 : shape === "bulb" ? H - Math.min(0.35, (H - wp) * 0.2) - 0.05 : H - 0.04;
+          halo.position.set(x, yy, z); halo.scale.set(hs, hs, 1); group.add(halo);
+        }
+        if ($("showBeams").checked && !surfMode && !walk.on) {
           const cone = new THREE.Mesh(new THREE.ConeGeometry(beamR, beamH, 32, 1, true), beamMat);
           cone.position.set(x, wp + beamH / 2, z);
           group.add(cone);
@@ -3470,7 +3725,8 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
 
     // Fit camera only when room geometry changes, so the user's orbit is kept otherwise
     const key = [L, W, H, JSON.stringify(pts)].join("|");
-    if (three.fitKey !== key) {
+    if (walk.on && three.fitKey !== key) { three.fitKey = key; walkPlace(walk.idx); }
+    else if (!walk.on && three.fitKey !== key) {
       three.fitKey = key;
       const span = Math.max(L, W, H);
       camera.position.set(L * 0.55 + span * 0.35, H + span * 0.85, W * 0.6 + span * 0.95);
@@ -4072,6 +4328,11 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       const body = new THREE.Mesh(new THREE.BoxGeometry(...sz), headMat); g.add(body);
       const lens = new THREE.Mesh(new THREE.PlaneGeometry(sz[0] * 0.85, sz[2] * 0.8), glow); lens.rotation.x = Math.PI / 2; lens.position.y = -sz[1] / 2 - 0.005; g.add(lens);
       group.add(g);
+      if (realistic) {
+        const halo = new THREE.Sprite(haloMat(new THREE.Color(kr / 255, kg / 255, kb / 255), 0.9));
+        const hs = o.type === "sport" ? 3.2 : o.type === "road" ? 2.2 : 2.4;
+        halo.position.copy(W2(L.F[0] + L.D[0] * 0.2, L.F[1] + L.D[1] * 0.2, L.F[2] + L.D[2] * 0.2)); halo.scale.set(hs, hs, 1); group.add(halo);
+      }
       if (showBeams && L.F[2] > 0 && L.D[2] < -0.05 && ba < 120) {
         const len = Math.min(L.F[2] / -L.D[2], 200), rad = Math.tan(Math.min(ba, 100) / 2 * Math.PI / 180) * len;
         const cone = new THREE.Mesh(new THREE.ConeGeometry(rad, len, 24, 1, true), beamMat);
@@ -4523,6 +4784,15 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
   });
   $("surfShadow").addEventListener("change", () => { update3D(); });
   $("expo").addEventListener("input", () => { update3D(); });
+  $("dayNight").addEventListener("change", () => { update3D(); });
+  $("floorMat").addEventListener("change", () => { update3D(); });
+  $("walkBtn").addEventListener("click", () => { if (view !== "3d") setView("3d"); setWalk(!walk.on); });
+  $("walkNext").addEventListener("click", () => { walkPlace(walk.idx + 1); render3D(); });
+  document.addEventListener("keydown", (e) => {
+    if (!walk.on || view !== "3d" || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase(), m = { w: [0.2, 0], arrowup: [0.2, 0], s: [-0.2, 0], arrowdown: [-0.2, 0], a: [0, -0.2], arrowleft: [0, -0.2], d: [0, 0.2], arrowright: [0, 0.2] }[k];
+    if (m) { e.preventDefault(); walkMove(m[0], m[1]); }
+  });
   ["len", "wid", "hgt"].forEach((id) => $(id).addEventListener("input", () => { if (view === "edit") renderProps(); }));
 
   function setMode(out) {
@@ -4533,6 +4803,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     [...$("mapMode").options].forEach((o) => { o.hidden = out && (o.value === "day" || o.value === "sum" || o.value === "surf"); });
     if (out && ["day", "sum", "surf"].includes($("mapMode").value)) $("mapMode").value = "art";
     if (out && !$("oClass").options.length) outSyncType(false);
+    if (out && walk.on) setWalk(false);
     if (three) { three.fitKey = ""; three.probe = null; }
     if (view === "edit") setView(window.THREE ? "3d" : "2d");
     calc(); renderSurfTable(); update3D();
