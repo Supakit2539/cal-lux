@@ -604,6 +604,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
           <span id="orbitHint">ลากเพื่อหมุน · เลื่อนล้อ/บีบเพื่อซูม · คลิกขวา/สองนิ้วเพื่อเลื่อน</span>
           <label><input type="checkbox" id="showIso" checked>เส้น isolux</label>
           <label><input type="checkbox" id="showNums">ค่า lux รายจุด</label>
+          <label class="in-only"><input type="checkbox" id="showUgr" checked>จุดวัด UGR (ผัง 2D)</label>
           <label><input type="checkbox" id="showHeat" checked>แผนที่ความสว่าง</label>
           <label>แสดง <select id="mapMode" class="mini">
             <option value="art" selected>แสงจากโคม</option>
@@ -652,25 +653,25 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
 (() => {
   // Recommended illuminance (lux)
   const SPACES = [
-    { id: "living", name: "ห้องนั่งเล่น", lux: 150, cct: 3000, group: "บ้านพักอาศัย" },
-    { id: "bedroom", name: "ห้องนอน", lux: 100, cct: 2700, group: "บ้านพักอาศัย" },
-    { id: "kitchen", name: "ห้องครัว", lux: 300, cct: 4000, group: "บ้านพักอาศัย" },
-    { id: "dining", name: "ห้องรับประทานอาหาร", lux: 200, cct: 3000, group: "บ้านพักอาศัย" },
-    { id: "bath", name: "ห้องน้ำ", lux: 150, cct: 4000, group: "บ้านพักอาศัย" },
-    { id: "study", name: "ห้องอ่านหนังสือ / ทำงานที่บ้าน", lux: 500, cct: 4000, group: "บ้านพักอาศัย" },
-    { id: "corridor", name: "ทางเดิน / บันได", lux: 100, cct: 3000, group: "บ้านพักอาศัย" },
-    { id: "garage", name: "โรงจอดรถ", lux: 75, cct: 5000, group: "บ้านพักอาศัย" },
-    { id: "office", name: "สำนักงานทั่วไป", lux: 500, cct: 4000, group: "อาคารพาณิชย์" },
-    { id: "meeting", name: "ห้องประชุม", lux: 500, cct: 4000, group: "อาคารพาณิชย์" },
-    { id: "classroom", name: "ห้องเรียน", lux: 300, cct: 4000, group: "อาคารพาณิชย์" },
-    { id: "lobby", name: "โถงต้อนรับ", lux: 200, cct: 3000, group: "อาคารพาณิชย์" },
-    { id: "shop", name: "ร้านค้า / พื้นที่ขาย", lux: 300, cct: 4000, group: "อาคารพาณิชย์" },
-    { id: "restaurant", name: "ร้านอาหาร", lux: 200, cct: 3000, group: "อาคารพาณิชย์" },
-    { id: "hospital", name: "ห้องตรวจโรค", lux: 500, cct: 5000, group: "อาคารพาณิชย์" },
-    { id: "warehouse", name: "คลังสินค้า", lux: 150, cct: 5000, group: "อุตสาหกรรม" },
-    { id: "factory", name: "โรงงาน งานทั่วไป", lux: 300, cct: 5000, group: "อุตสาหกรรม" },
-    { id: "fine", name: "งานละเอียด / ประกอบชิ้นส่วน", lux: 750, cct: 5000, group: "อุตสาหกรรม" },
-    { id: "custom", name: "กำหนดเอง", lux: null, cct: 4000, group: "อื่น ๆ" },
+    { id: "living", name: "ห้องนั่งเล่น", lux: 150, cct: 3000, ugr: null, group: "บ้านพักอาศัย" },
+    { id: "bedroom", name: "ห้องนอน", lux: 100, cct: 2700, ugr: null, group: "บ้านพักอาศัย" },
+    { id: "kitchen", name: "ห้องครัว", lux: 300, cct: 4000, ugr: 22, group: "บ้านพักอาศัย" },
+    { id: "dining", name: "ห้องรับประทานอาหาร", lux: 200, cct: 3000, ugr: null, group: "บ้านพักอาศัย" },
+    { id: "bath", name: "ห้องน้ำ", lux: 150, cct: 4000, ugr: 25, group: "บ้านพักอาศัย" },
+    { id: "study", name: "ห้องอ่านหนังสือ / ทำงานที่บ้าน", lux: 500, cct: 4000, ugr: 19, group: "บ้านพักอาศัย" },
+    { id: "corridor", name: "ทางเดิน / บันได", lux: 100, cct: 3000, ugr: 28, group: "บ้านพักอาศัย" },
+    { id: "garage", name: "โรงจอดรถ", lux: 75, cct: 5000, ugr: 25, group: "บ้านพักอาศัย" },
+    { id: "office", name: "สำนักงานทั่วไป", lux: 500, cct: 4000, ugr: 19, group: "อาคารพาณิชย์" },
+    { id: "meeting", name: "ห้องประชุม", lux: 500, cct: 4000, ugr: 19, group: "อาคารพาณิชย์" },
+    { id: "classroom", name: "ห้องเรียน", lux: 300, cct: 4000, ugr: 19, group: "อาคารพาณิชย์" },
+    { id: "lobby", name: "โถงต้อนรับ", lux: 200, cct: 3000, ugr: 22, group: "อาคารพาณิชย์" },
+    { id: "shop", name: "ร้านค้า / พื้นที่ขาย", lux: 300, cct: 4000, ugr: 22, group: "อาคารพาณิชย์" },
+    { id: "restaurant", name: "ร้านอาหาร", lux: 200, cct: 3000, ugr: null, group: "อาคารพาณิชย์" },
+    { id: "hospital", name: "ห้องตรวจโรค", lux: 500, cct: 5000, ugr: 19, group: "อาคารพาณิชย์" },
+    { id: "warehouse", name: "คลังสินค้า", lux: 150, cct: 5000, ugr: 25, group: "อุตสาหกรรม" },
+    { id: "factory", name: "โรงงาน งานทั่วไป", lux: 300, cct: 5000, ugr: 25, group: "อุตสาหกรรม" },
+    { id: "fine", name: "งานละเอียด / ประกอบชิ้นส่วน", lux: 750, cct: 5000, ugr: 19, group: "อุตสาหกรรม" },
+    { id: "custom", name: "กำหนดเอง", lux: null, cct: 4000, ugr: 22, group: "อื่น ๆ" },
   ];
 
   // Lamp presets: lumens per lamp, watts per lamp
@@ -932,6 +933,16 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     last = { L, W, H, wp, sx, sy, E, dist, refl, lamp: LAMPS.find((x) => x.id === lampSel.value), perFix, scaleMax, cct,
       A, P, Hm, RI, UF, MF, N, nMin, lm, watt, fixLm, exact, achieved: Eres, achievedLM: achieved, rad, totalW, wpm2, kwhMonth, cost, rate, hours, shr, efficacy, u0, space,
       pts, corners: nCorners, custom, fixtures, lay, nn, occ, ro, dday, dsum, dayScale, sumScale, daySave, dayReach, tau, Eext };
+    // Glare (UGR) needs the finished scene, so it is computed last and added to the details
+    last.ugr = fixtures.length ? computeUGR(last) : null;
+    if (last.ugr && last.ugr.obs.length) {
+      const g = last.ugr, limU = space.ugr, ok = limU == null || g.max <= limU + 1e-9;
+      const badge = limU == null ? `<span class="badge warn">ไม่มีเกณฑ์</span>` : ok ? `<span class="badge ok">ผ่าน</span>` : `<span class="badge bad">เกินเกณฑ์</span>`;
+      rows.splice(rows.length - 1, 0, [
+        `แสงบาดตา UGR (สูงสุด) <span class="hint">ผู้สังเกต ${g.obs.length} จุด กลางผนังห่าง 1 ม. ตาสูง 1.2 ม. · ${ugrTxt(g.min)}–${ugrTxt(g.max)}${limU != null ? ` · เกณฑ์ ${esc(space.name)} ≤ ${limU}` : ""}${g.small ? " · แหล่งแสงเล็กกว่า 0.005 ตร.ม. สูตรประเมินสูงเกินจริงได้" : ""}</span>`,
+        `UGR ${ugrTxt(g.max)} ${badge}`]);
+      $("details").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+    }
     drawPlan();
     if (view === "3d") update3D();
     if (view === "edit") renderEditor();
@@ -2136,6 +2147,73 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     return (raw.settings ? "เปิดโปรเจกต์แล้ว: " : "เปิดแบบแล้ว (ไฟล์รุ่นเก่า มีเฉพาะแบบที่วาด): ") + f.name + iesNote;
   }
 
+
+
+  // ---------- Discomfort glare: UGR (CIE 117) ----------
+  // Luminous area (m²) of one luminaire and whether it is a flat downward-facing surface (projected area ∝ cos γ)
+  function luminousArea(d) {
+    const l = d.lamp || {};
+    if (l.id === "ies" && IES) {
+      const w = Math.abs(IES.width), len = Math.abs(IES.length || 0), round = IES.width < 0 || IES.length < 0;
+      let A = round ? Math.PI * (w / 2) ** 2 : w * len;
+      if (!(A > 0.0005)) A = 0.04;
+      return { A: A * 0.85, flat: true };
+    }
+    if (l.shape === "tube") return { A: Math.min(l.len || 1.2, (d.sx || 1.3) * 0.9) * 0.026 * d.perFix, flat: false };
+    // Several lamps in one luminaire light a proportionally larger area
+    if (l.shape === "panel") return { A: 0.6 * 0.6 * 0.9 * d.perFix, flat: true };
+    if (l.shape === "highbay") return { A: Math.PI * 0.22 * 0.22 * d.perFix, flat: true };
+    if (l.shape === "bulb") return { A: Math.PI * 0.055 * 0.055 * d.perFix, flat: false };
+    return { A: Math.PI * 0.08 * 0.08 * d.perFix, flat: true };
+  }
+  // Guth position index (Levin's fit): α = angle of the source plane from vertical, β = angle from the line of sight (degrees)
+  function guthP(a, b) {
+    return Math.exp((35.2 - 0.31889 * a - 1.22 * Math.exp(-2 * a / 9)) * 1e-3 * b + (21 + 0.26667 * a - 0.002963 * a * a) * 1e-5 * b * b);
+  }
+  // UGR for one observer: eye O (plan x, y, z), horizontal line of sight s
+  function ugrAt(d, O, s, lumA) {
+    const ies = d.lamp && d.lamp.id === "ies" && IES ? IES : null, rot = $("iesRot").checked, I0 = d.fixLm / Math.PI;
+    let sum = 0, n = 0;
+    for (const f of d.fixtures) {
+      const F = [f[0], f[1], d.H - 0.02], v = [F[0] - O[0], F[1] - O[1], F[2] - O[2]], r = Math.hypot(v[0], v[1], v[2]);
+      if (v[2] <= 0.01) continue;                                   // only luminaires above eye level
+      const cb = (v[0] * s[0] + v[1] * s[1]) / r;
+      if (cb <= 0.02) continue;                                     // behind or beside the observer
+      const b = Math.acos(Math.min(1, cb)) * 180 / Math.PI;
+      const along = v[0] * s[0] + v[1] * s[1], px = v[0] - along * s[0], py = v[1] - along * s[1], pz = v[2], pl = Math.hypot(px, py, pz);
+      const a = pl > 1e-6 ? Math.acos(Math.min(1, pz / pl)) * 180 / Math.PI : 0;
+      if (!visible(d.occ, O[0], O[1], O[2], F[0], F[1], F[2])) continue;
+      const cg = v[2] / r;                                          // luminaire → observer, angle from nadir
+      const I = ies ? lookupI(ies, Math.acos(Math.max(-1, Math.min(1, cg))) * 180 / Math.PI, Math.atan2(-v[1], -v[0]) * 180 / Math.PI - (rot ? 90 : 0)) : I0 * cg;
+      const Ap = lumA.flat ? lumA.A * cg : lumA.A;
+      if (I <= 0 || Ap < 1e-6) continue;
+      const Lum = I / Ap, w = Ap / (r * r), p = guthP(a, b);
+      sum += Lum * Lum * w / (p * p); n++;
+    }
+    // Background luminance from the inter-reflected light reaching the eye (initial values, as for the luminaires)
+    const Ei = d.rad ? volSample(d.rad, O[0], O[1], O[2], s[0], s[1], 0) : (d.dist.indirect || d.achieved * 0.3);
+    const Lb = Math.max(Ei / (d.MF || 0.8) / Math.PI, 1);
+    const ugr = sum > 0 ? 8 * Math.log10((0.25 / Lb) * sum) : -Infinity;
+    return { ugr, Lb, n };
+  }
+  // Observers at mid-wall, 1 m into the room, seated eye height 1.2 m, looking across the room (CIE 117 / EN 12464-1 practice)
+  function computeUGR(d) {
+    const lumA = luminousArea(d), out = [], c = roomCorners();
+    c.forEach((a, i) => {
+      const b = c[(i + 1) % c.length], sg = isCustom() ? bulgeOf(i) : 0, A = arcInfo(a, b, sg);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1.5) return;
+      const m = A ? A.apex : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      let nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
+      if (!inPoly(d.pts, m[0] + nx * 0.05, m[1] + ny * 0.05)) { nx = -nx; ny = -ny; }
+      const ox = m[0] + nx * 1.0, oy = m[1] + ny * 1.0;
+      if (!inPoly(d.pts, ox, oy)) return;
+      const r = ugrAt(d, [ox, oy, 1.2], [nx, ny], lumA);
+      out.push({ x: ox, y: oy, s: [nx, ny], wall: i + 1, ...r });
+    });
+    const vals = out.filter((o) => Number.isFinite(o.ugr)).map((o) => o.ugr);
+    return { obs: out, max: vals.length ? Math.max(...vals) : -Infinity, min: vals.length ? Math.min(...vals) : -Infinity, small: lumA.A < 0.005, area: lumA.A };
+  }
+  const ugrTxt = (u) => (Number.isFinite(u) ? (u < 10 ? "< 10" : fmt(u, 1)) : "< 10");
 
   // ---------- Daylight (Daylight Factor: CIE overcast sky component + BRE internally reflected component) ----------
   const REFL3 = { light: [0.7, 0.5, 0.2], medium: [0.5, 0.3, 0.2], dark: [0.3, 0.1, 0.1] }; // ceiling, wall, floor
@@ -3855,11 +3933,19 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
     });
     const poly = pts.map((q) => `${X(q[0])},${Y(q[1])}`).join(" ");
     const x0 = pad - 14;
+    const limU = d.space && d.space.ugr;
+    const ugrMarks = $("showUgr").checked && d.ugr ? d.ugr.obs.map((o) => {
+      const bad = limU != null && o.ugr > limU, col = bad ? "#b3261e" : "#3b6fd1", tx = X(o.x + o.s[0] * 0.55), ty = Y(o.y + o.s[1] * 0.55);
+      return `<g><line x1="${X(o.x)}" y1="${Y(o.y)}" x2="${tx}" y2="${ty}" stroke="${col}" stroke-width="1.6" marker-end="url(#ugrArrow)"/>
+        <circle cx="${X(o.x)}" cy="${Y(o.y)}" r="4" fill="#fff" stroke="${col}" stroke-width="2"/>
+        <text x="${X(o.x)}" y="${Y(o.y) - 8}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${col}" paint-order="stroke" stroke="#fff" stroke-width="3">UGR ${ugrTxt(o.ugr)}</text></g>`;
+    }).join("") : "";
     const dims = `<text x="${pad + rw / 2}" y="${pad + rh + 18}" text-anchor="middle" font-size="12" fill="var(--muted)">${fmt(L, 1)} ม.</text>
       <text x="${x0}" y="${pad + rh / 2}" text-anchor="middle" font-size="12" fill="var(--muted)" transform="rotate(-90 ${x0} ${pad + rh / 2})">${fmt(W, 1)} ม.</text>`;
     svg.innerHTML = `
       <defs>
         <radialGradient id="glow"><stop offset="0" stop-color="var(--glow)"/><stop offset="1" stop-color="var(--glow)" stop-opacity="0"/></radialGradient>
+        <marker id="ugrArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
         <clipPath id="roomClip"><polygon points="${poly}"/></clipPath>
       </defs>
       <polygon points="${poly}" fill="var(--room)"/>
@@ -3867,7 +3953,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
       <g opacity="${heat ? 0.8 : 1}">${primsSVG(allPlanPrims(H), X, Y)}</g>
       <polygon points="${poly}" fill="none" stroke="var(--text)" stroke-width="2.5" stroke-linejoin="round"/>
       ${primsSVG(openingPrims(d.ro), X, Y)}
-      ${fx}${dims}`;
+      ${fx}${ugrMarks}${dims}`;
     const spacing = d.lay.kind === "grid"
       ? `<span>ระยะห่างแนวยาว ${fmt(sx, 2)} ม. · แนวกว้าง ${fmt(sy, 2)} ม.</span><span>ระยะจากผนัง ${fmt(sx / 2, 2)} / ${fmt(sy / 2, 2)} ม.</span>`
       : `<span>${d.lay.kind === "manual" ? "โคมวางเอง" : "จัดโคมตามรูปทรงห้อง"} ${fmt(fixtures.length)} ดวง${fixtures.length > 1 ? ` · ระยะห่างเฉลี่ย ${fmt(d.nn.mean, 2)} ม.` : ""}</span>`;
@@ -4665,6 +4751,8 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
         <tr><td>E<sub>min</sub> / E<sub>max</sub></td><td>${fmt(g1, 2)}</td></tr>
         <tr><td>อัตราส่วนระยะห่างต่อความสูง (S/Hm)</td><td>${fmt(d.shr, 2)}</td></tr>
         <tr><td>อุณหภูมิสีของแสง</td><td>${fmt(d.cct)} K</td></tr>
+        ${d.ugr && d.ugr.obs.length ? `<tr><td>แสงบาดตา UGR สูงสุด${d.space.ugr != null ? ` (เกณฑ์ ≤ ${d.space.ugr})` : ""}</td><td>${ugrTxt(d.ugr.max)} ${d.space.ugr == null ? "" : d.ugr.max <= d.space.ugr ? '<b class="ok">ผ่าน</b>' : '<b class="bad">เกินเกณฑ์</b>'}
+          <span style="color:#8a857a;font-weight:400"> · ${d.ugr.obs.map((o) => `ผนัง ${o.wall}: ${ugrTxt(o.ugr)}`).join(" · ")}</span></td></tr>` : ""}
         ${d.dday ? `<tr><td>แสงธรรมชาติ: DF เฉลี่ย / ต่ำสุด</td><td>${fmt(d.dday.dfAvg, 2)}% / ${fmt(d.dday.dfMin, 2)}%</td></tr>
         <tr><td>แสงธรรมชาติเฉลี่ย (ท้องฟ้า ${fmt(d.Eext)} lx)</td><td>${fmt(d.dday.avg)} lux</td></tr>` : ""}
       </table>
@@ -4849,7 +4937,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: cen
   $("btn3d").addEventListener("click", () => setView("3d"));
   $("btn2d").addEventListener("click", () => setView("2d"));
   $("btnEdit").addEventListener("click", () => setView("edit"));
-  ["showBeams", "showHeat", "showNums", "showIso"].forEach((id) => $(id).addEventListener("change", () => { drawPlan(); update3D(); }));
+  ["showBeams", "showHeat", "showNums", "showIso", "showUgr"].forEach((id) => $(id).addEventListener("change", () => { drawPlan(); update3D(); }));
   $("mapMode").addEventListener("change", () => {
     $("scaleMax").textContent = fmt(mapDist().scaleMax);
     if (surfModeOn() && view !== "3d" && window.THREE) setView("3d");
